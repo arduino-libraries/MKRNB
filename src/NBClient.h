@@ -132,6 +132,7 @@ public:
 
 private:
   int connect();
+  bool waitForReady(bool synchronous);
 
   bool _synch;
   int _socket;

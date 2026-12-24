@@ -59,6 +59,7 @@ NBClient::NBClient(int socket, bool synch) :
 
 NBClient::~NBClient()
 {
+  MODEM.cancelResponse(&_response);
   MODEM.removeUrcHandler(this);
 }
 
@@ -228,28 +229,37 @@ int NBClient::connectSSL(const char *host, uint16_t port)
   return connect();
 }
 
+bool NBClient::waitForReady(bool synchronous)
+{
+  // Allow time for DNS and TCP negotiation, but bound a lost modem reply.
+  const unsigned long start = millis();
+  while (ready() == 0) {
+    if (!synchronous) {
+      return false;
+    }
+    if (millis() - start >= 180000UL) {
+      stop();
+      return false;
+    }
+    delay(1);
+  }
+  return true;
+}
+
 int NBClient::connect()
 {
   if (_socket != -1) {
     stop();
   }
 
-  if (_synch) {
-    while (ready() == 0);
-  } else if (ready() == 0) {
+  if (!waitForReady(_synch)) {
     return 0;
   }
 
   _state = CLIENT_STATE_CREATE_SOCKET;
 
-  if (_synch) {
-    while (ready() == 0) {
-      delay(100);
-    }
-
-    if (_socket == -1) {
-      return 0;
-    }
+  if (_synch && (!waitForReady(true) || _socket == -1)) {
+    return 0;
   }
 
   return 1;
@@ -272,9 +282,7 @@ size_t NBClient::write(const uint8_t *buf)
 
 size_t NBClient::write(const uint8_t* buf, size_t size)
 {
-  if (_writeSync) {
-    while (ready() == 0);
-  } else if (ready() == 0) {
+  if (!waitForReady(_writeSync)) {
     return 0;
   }
 
@@ -395,9 +403,7 @@ int NBClient::read()
 
 int NBClient::available()
 {
-  if (_synch) {
-    while (ready() == 0);
-  } else if (ready() == 0) {
+  if (!waitForReady(_synch)) {
     return 0;
   }
 
@@ -431,6 +437,7 @@ void NBClient::flush()
 
 void NBClient::stop()
 {
+  MODEM.cancelResponse(&_response);
   _state = CLIENT_STATE_IDLE;
   if (_socket < 0) {
     return;
