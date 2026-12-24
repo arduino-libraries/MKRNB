@@ -20,6 +20,7 @@
 #include "Modem.h"
 
 #define MODEM_MIN_RESPONSE_OR_URC_WAIT_TIME_MS 20
+#define MODEM_BINARY_ECHO_TIMEOUT_MS 8000
 
 ModemUrcHandler* ModemClass::_urcHandlers[MAX_URC_HANDLERS] = { NULL };
 Print* ModemClass::_debugPrint = NULL;
@@ -240,17 +241,22 @@ size_t ModemClass::write(const uint8_t* buf, size_t size)
 {
   size_t result = _uart->write(buf, size);
 
-  // the R410m echoes the binary data - we don't want it to do so
+  // Discard the R410M binary echo, but don't wait forever if it is lost.
   size_t ignoreCount = 0;
-
+  unsigned long start = millis();
   while (ignoreCount < result) {
-    if (_uart->available()) {
-      _uart->read();
-
+    if (millis() - start >= MODEM_BINARY_ECHO_TIMEOUT_MS) {
+      commandTimedOut();
+      break;
+    }
+    if (_uart->available() && _uart->read() >= 0) {
       ignoreCount++;
+    } else {
+      yield();
     }
   }
 
+  // Report bytes accepted by the UART. ready() reports the command result.
   return result;
 }
 
@@ -281,22 +287,34 @@ void ModemClass::sendf(const char *fmt, ...)
   send(buf);
 }
 
+void ModemClass::commandTimedOut()
+{
+  _responseDataStorage = NULL;
+  _buffer = "";
+  _atCommandState = AT_COMMAND_IDLE;
+  _ready = 2; // A failed command must no longer look busy to ready().
+}
+
 int ModemClass::waitForPrompt(unsigned long timeout)
 {
   for (unsigned long start = millis(); (millis() - start) < timeout;) {
-    while (_uart->available()) {
+    if (_uart->available()) {
       char c = _uart->read();
       if (_debugPrint) {
         _debugPrint->print(c);
       }
 
-      _buffer += c;
-
-      if (_buffer.endsWith(">")) {
+      if (c == '>') {
+        // The final result follows the payload, without another AT echo.
+        _buffer = "";
+        _atCommandState = AT_RECEIVING_RESPONSE;
         return 1;
       }
+    } else {
+      yield();
     }
   }
+  commandTimedOut();
   return -1;
 }
 
@@ -310,10 +328,10 @@ int ModemClass::waitForResponse(unsigned long timeout, String* responseDataStora
       _responseDataStorage = NULL;
       return r;
     }
+    yield();
   }
 
-  _responseDataStorage = NULL;
-  _buffer = "";
+  commandTimedOut();
   return -1;
 }
 
@@ -326,7 +344,9 @@ int ModemClass::ready()
 
 void ModemClass::poll()
 {
-  while (_uart->available()) {
+  // Return to the caller's timeout check even if data keeps arriving.
+  int pending = _uart->available();
+  while (pending-- > 0) {
     char c = _uart->read();
 
     if (_debugPrint) {
@@ -340,7 +360,9 @@ void ModemClass::poll()
       default: {
 
         if (_buffer.startsWith("AT") && _buffer.endsWith("\r\n")) {
-          _atCommandState = AT_RECEIVING_RESPONSE;
+          if (_ready == 0) {
+            _atCommandState = AT_RECEIVING_RESPONSE;
+          }
           _buffer = "";
         }  else if (_buffer.endsWith("\r\n")) {
           _buffer.trim();

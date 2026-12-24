@@ -85,6 +85,8 @@ public:
   void setBaudRate(unsigned long baud);
 
 private:
+  void commandTimedOut();
+
   Uart* _uart;
   unsigned long _baud;
   int _resetPin;

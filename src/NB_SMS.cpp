@@ -195,7 +195,7 @@ int NB_SMS::beginSMS(const char* to)
     MODEM.write(*to++);
   }
   MODEM.send("\"");
-  if (MODEM.waitForResponse(100) == 2) {
+  if (MODEM.waitForPrompt() != 1) {
     _smsTxActive = false;
 
     return (_synch) ? 0 : 2;
