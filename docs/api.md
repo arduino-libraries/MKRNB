@@ -1465,7 +1465,9 @@ data: the value to write (byte or char)
 buffer : an array of data (byte or char) to write
 size : size of the buffer to write (byte)
 #### Returns
-byte - write() returns the number of bytes written. It is not necessary to read this.
+`size_t`. By default, `write()` returns the number of bytes the modem acknowledged for this socket. A short write stops at the accepted byte count. A timeout or an ambiguous write reply closes the socket and returns only the previously acknowledged count. A modem acknowledgement does not guarantee delivery to the server.
+
+Between `beginWrite(false)` and `endWrite()` the client sends without waiting for acknowledgement. The return value then counts bytes submitted.
 
 ### `endWrite()`
 

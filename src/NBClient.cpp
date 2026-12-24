@@ -23,6 +23,9 @@
 
 #include "NBClient.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 enum {
   CLIENT_STATE_IDLE,
   CLIENT_STATE_CREATE_SOCKET,
@@ -63,6 +66,43 @@ NBClient::~NBClient()
   MODEM.removeUrcHandler(this);
 }
 
+// Parse one +USOCR: <socket> or +USOWR: <socket>,<length> line.
+// Unsolicited notifications can precede or follow it in the same response.
+static int parseSocketReply(const String& response, size_t* written = NULL)
+{
+  const char* prefix = written ? "+USOWR:" : "+USOCR:";
+  const char* text = response.c_str();
+  const char* p = text ? strstr(text, prefix) : NULL;
+  if (!p || (p != text && p[-1] != '\n')) {
+    return -1;
+  }
+
+  p += strlen(prefix);
+  p += strspn(p, " \t");
+  if (*p < '0' || *p > '6') {
+    return -1;
+  }
+  int socket = *p++ - '0';
+  p += strspn(p, " \t");
+
+  if (written) {
+    if (*p++ != ',') {
+      return -1;
+    }
+    p += strspn(p, " \t");
+    if (*p < '0' || *p > '9') {
+      return -1;
+    }
+    char* end;
+    *written = strtoul(p, &end, 10);
+    p = end + strspn(end, " \t");
+  }
+  if ((*p && *p != '\r' && *p != '\n') || strstr(p, prefix)) {
+    return -1;
+  }
+  return socket;
+}
+
 int NBClient::ready()
 {
   int ready = MODEM.ready();
@@ -87,11 +127,11 @@ int NBClient::ready()
     }
 
     case CLIENT_STATE_WAIT_CREATE_SOCKET_RESPONSE: {
-      if (ready > 1 || !_response.startsWith("+USOCR: ")) {
+      _socket = (ready == 1) ? parseSocketReply(_response) : -1;
+      if (_socket == -1) {
         _state = CLIENT_STATE_IDLE;
+        return 2;
       } else {
-        _socket = _response.charAt(_response.length() - 1) - '0';
-
         if (_ssl) {
           _state = CLIENT_STATE_ENABLE_SSL;
         } else {
@@ -293,7 +333,9 @@ size_t NBClient::write(const uint8_t* buf, size_t size)
   size_t written = 0;
   String command;
 
-  command.reserve(19 + (size > 256 ? 256 : size) * 2);
+  if (!command.reserve(19 + (size > 256 ? 256 : size) * 2)) {
+    return 0;
+  }
 
   while (size) {
     size_t chunkSize = size;
@@ -301,8 +343,6 @@ size_t NBClient::write(const uint8_t* buf, size_t size)
     if (chunkSize > 256) {
       chunkSize = 256;
     }
-
-    command.reserve(19 + chunkSize * 2);
 
     command = "AT+USOWR=";
     command += _socket;
@@ -326,13 +366,21 @@ size_t NBClient::write(const uint8_t* buf, size_t size)
     if (_writeSync) {
       String response;
       int status = MODEM.waitForResponse(10000, &response);
-      if ( status != 1) {
-        if (status == 4 && response.indexOf("Operation not allowed") != -1 ) {
+      if (status != 1) {
+        if (status < 0 || (status == 4 && response.indexOf("Operation not allowed") != -1)) {
           stop();
-          break;
-        } else {
-          break;
         }
+        break;
+      }
+
+      size_t accepted;
+      if (parseSocketReply(response, &accepted) != _socket || accepted > chunkSize) {
+        // Unknown stream position. Retrying on this socket could duplicate data.
+        stop();
+        break;
+      }
+      if (accepted < chunkSize) {
+        return written + accepted;
       }
     }
 
