@@ -78,6 +78,7 @@ public:
   int ready();
   void poll();
   void setResponseDataStorage(String* responseDataStorage);
+  void cancelResponse(const String* owner);
 
   void addUrcHandler(ModemUrcHandler* handler);
   void removeUrcHandler(ModemUrcHandler* handler);

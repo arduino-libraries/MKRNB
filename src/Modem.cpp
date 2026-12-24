@@ -417,6 +417,17 @@ void ModemClass::setResponseDataStorage(String* responseDataStorage)
   _responseDataStorage = responseDataStorage;
 }
 
+void ModemClass::cancelResponse(const String* owner)
+{
+  // An asynchronous command may already have completed or been superseded.
+  if (owner && _responseDataStorage == owner) {
+    _responseDataStorage = NULL;
+    _buffer = "";
+    _atCommandState = AT_COMMAND_IDLE;
+    _ready = 2;
+  }
+}
+
 void ModemClass::addUrcHandler(ModemUrcHandler* handler)
 {
   for (int i = 0; i < MAX_URC_HANDLERS; i++) {
