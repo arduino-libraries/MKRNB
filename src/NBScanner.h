@@ -46,6 +46,14 @@ public:
    */
   String getSignalStrength();
 
+  /** Read LTE reference signal received power once using AT+CESQ.
+      @param dbm  Lower limit of the reported 1 dB range, from -140 to -45.
+                  -141 means below -140 dBm and -44 means at least -44 dBm.
+      @return True on success. On error or an unknown reading, returns false
+              and leaves dbm unchanged.
+   */
+  bool getRSRP(int& dbm);
+
   /** Search available carriers
     @return A string with list of networks available
    */

@@ -2189,6 +2189,7 @@ NBScanner is the base class for calls that have specific diagnostic functionalit
 - `begin()`
 - `getCurrentCarrier()`
 - `getSignalStrength()`
+- `getRSRP()`
 - `readNetworks()`
 
 ### `begin()`
@@ -2229,7 +2230,7 @@ none
 #### Returns
 String : name of the current network carrier
 
-getSignalStrength()`
+### `getSignalStrength()`
 
 #### Description
 
@@ -2246,9 +2247,38 @@ scanner.getSignalStrength()
 none
 
 #### Returns
-String : signal strength in 0-31 scale. 31 means power > 51dBm. 99=not detectable
+A `String` containing the signal strength code from `AT+CSQ`. Codes 0 to 31 indicate increasing signal strength. Code 99 means unknown or undetectable.
 
-readNetworks()`
+### `getRSRP()`
+
+#### Description
+
+Reads the serving cell's LTE reference signal received power (RSRP) with a single `AT+CESQ` command. The MKR NB 1500 modem reports the power range in field six of the LTE response defined in [3GPP TS 27.007, section 8.69](https://www.etsi.org/deliver/etsi_ts/127000_127099/127007/15.04.00_60/ts_127007v150400p.pdf#page=192).
+
+#### Syntax
+
+```
+int dbm;
+bool valid = scanner.getRSRP(dbm);
+```
+
+#### Parameters
+
+`dbm` is an `int` passed by reference. On success it identifies the reported range.
+
+| Value | LTE RSRP |
+| --- | --- |
+| -141 | Below -140 dBm |
+| -140 to -45 | From `dbm` up to, but excluding, `dbm + 1` dBm |
+| -44 | At least -44 dBm |
+
+For example, a modem code of 33 gives -108, meaning at least -108 dBm and below -107 dBm.
+
+#### Returns
+
+`true` for a valid reading. An unknown or undetectable reading (code 255), a malformed response or a modem error returns `false` and leaves `dbm` unchanged.
+
+### `readNetworks()`
 
 #### Description
 
