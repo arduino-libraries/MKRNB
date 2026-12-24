@@ -69,6 +69,55 @@ String NBScanner::getSignalStrength()
   return "";
 }
 
+bool NBScanner::getRSRP(int& dbm)
+{
+  String response;
+
+  MODEM.send("AT+CESQ");
+  if (MODEM.waitForResponse(1000, &response) != 1) {
+    return false;
+  }
+
+  response.trim();
+  if (!response.startsWith("+CESQ:")) {
+    return false;
+  }
+
+  // 3GPP TS 27.007 section 8.69. RSRP is the sixth field. A missing
+  // field must not turn RSRQ or an empty string into a power reading.
+  const char* p = response.c_str() + 6;
+  int value = 0;
+  for (int field = 0; field < 6; field++) {
+    if (field > 0 && *p++ != ',') {
+      return false;
+    }
+    while (*p == ' ' || *p == '\t') {
+      p++;
+    }
+    if (*p < '0' || *p > '9') {
+      return false;
+    }
+    value = 0;
+    do {
+      value = value * 10 + (*p++ - '0');
+      if (value > 255) {
+        return false;
+      }
+    } while (*p >= '0' && *p <= '9');
+    while (*p == ' ' || *p == '\t') {
+      p++;
+    }
+  }
+
+  if (p != response.c_str() + response.length() || value > 97) {
+    return false; // Includes 255 (unknown or undetectable).
+  }
+
+  // Codes 0 and 97 denote the two open-ended ranges.
+  dbm = value - 141;
+  return true;
+}
+
 String NBScanner::readNetworks()
 {
   String response;

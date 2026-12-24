@@ -4,7 +4,7 @@
 
  This example prints out the IMEI number of the modem,
  then checks to see if it's connected to a carrier.
- Then it scans for nearby networks and prints out their signal strengths.
+ It reports the current signal strength and scans for nearby networks.
 
  Circuit:
  * MKR NB 1500 board
@@ -75,12 +75,26 @@ void loop() {
   Serial.print("Current carrier: ");
   Serial.println(scannerNetworks.getCurrentCarrier());
 
-  // returns strength and BER
-  // signal strength in 0-31 scale. 31 means power > 51dBm
-  // BER is the Bit Error Rate. 0-7 scale. 99=not detectable
-  Serial.print("Signal Strength: ");
-  Serial.print(scannerNetworks.getSignalStrength());
-  Serial.println(" [0-31]");
+  // AT+CSQ reports a signal strength code from 0 to 31, or 99 if unknown.
+  Serial.print("Signal strength code ");
+  Serial.println(scannerNetworks.getSignalStrength());
+
+  // LTE RSRP is a range. The weakest and strongest ranges are open-ended.
+  int dbm;
+  Serial.print("LTE RSRP ");
+  if (!scannerNetworks.getRSRP(dbm)) {
+    Serial.println("unavailable");
+  } else if (dbm == -141) {
+    Serial.println("below -140 dBm");
+  } else if (dbm == -44) {
+    Serial.println("at least -44 dBm");
+  } else {
+    Serial.print("at least ");
+    Serial.print(dbm);
+    Serial.print(" dBm and below ");
+    Serial.print(dbm + 1);
+    Serial.println(" dBm");
+  }
 
   // scan for existing networks, displays a list of networks
   Serial.println("Scanning available networks. May take some seconds.");
