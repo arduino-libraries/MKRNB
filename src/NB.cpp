@@ -18,6 +18,7 @@
 */
 #define _XOPEN_SOURCE
 #include <time.h>
+#include <string.h>
 
 #include "Modem.h"
 
@@ -116,13 +117,41 @@ NB_NetworkStatus_t NB::begin(const char* pin, const char* apn, const char* usern
   return _state;
 }
 
+// A +CEREG? reply starts with <n>,<stat>. Location, access technology and
+// rejection details can follow. Ignore unsolicited lines in the same response.
+static int registrationStatus(const char* line)
+{
+  int status = -1;
+  while (line && *line) {
+    const char* field = line + strspn(line, " \t");
+    line += strcspn(line, "\r\n");
+    line += strspn(line, "\r\n");
+    if (strncmp(field, "+CEREG:", 7) != 0) continue;
+
+    field += 7;
+    field += strspn(field, " \t");
+    if (*field < '0' || *field > '5') continue;
+    ++field;
+    field += strspn(field, " \t");
+    if (*field++ != ',') continue;
+    field += strspn(field, " \t");
+    if (*field < '0' || *field > '9') continue;
+    const int value = *field++ - '0';
+    field += strspn(field, " \t");
+    if (*field && *field != ',' && *field != '\r' && *field != '\n') continue;
+    if (status != -1 && status != value) return -1;
+    status = value;
+  }
+  return status;
+}
+
 int NB::isAccessAlive()
 {
   String response;
 
   MODEM.send("AT+CEREG?");
   if (MODEM.waitForResponse(100, &response) == 1) {
-    int status = response.charAt(response.length() - 1) - '0';
+    const int status = registrationStatus(response.c_str());
 
     if (status == 1 || status == 5 || status == 8) {
       return 1;
@@ -406,7 +435,7 @@ int NB::ready()
         _state = NB_ERROR;
         ready = 2;
       } else {
-        int status = _response.charAt(_response.length() - 1) - '0';
+        const int status = registrationStatus(_response.c_str());
 
         if (status == 0 || status == 4) {
           _readyState = READY_STATE_CHECK_REGISTRATION;
@@ -419,10 +448,11 @@ int NB::ready()
           _readyState = READY_STATE_CHECK_REGISTRATION;
           _state = CONNECTING;
           ready = 0;
-        } else if (status == 3) {
+        } else {
+          // Registration denied or no usable status in the reply.
           _state = NB_ERROR;
           ready = 2;
-        } 
+        }
       }
 
       break;

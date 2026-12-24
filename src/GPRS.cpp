@@ -18,6 +18,7 @@
 */
 
 #include "GPRS.h"
+#include <string.h>
 
 enum {
   GPRS_STATE_IDLE,
@@ -31,7 +32,33 @@ enum {
   GPRS_STATE_WAIT_DEATTACH_RESPONSE
 };
 
+// NB::begin configures CID 1. CGACT? can report several contexts, including
+// CID 11, so match both fields on the same line rather than a substring.
+static bool contextOneActive(const char* line)
+{
+  bool active = false;
+  while (line && *line) {
+    const char* field = line + strspn(line, " \t");
+    line += strcspn(line, "\r\n");
+    line += strspn(line, "\r\n");
+    if (strncmp(field, "+CGACT:", 7) != 0) continue;
+
+    field += 7;
+    field += strspn(field, " \t");
+    if (*field++ != '1') continue;
+    field += strspn(field, " \t");
+    if (*field++ != ',') continue;
+    field += strspn(field, " \t");
+    if (*field++ != '1') return false;
+    field += strspn(field, " \t");
+    if (*field && *field != '\r' && *field != '\n') return false;
+    active = true;
+  }
+  return active;
+}
+
 GPRS::GPRS() :
+  _state(GPRS_STATE_IDLE),
   _status(IDLE),
   _timeout(0)
 {
@@ -50,8 +77,12 @@ NB_NetworkStatus_t GPRS::attachGPRS(bool synchronous)
     unsigned long start = millis();
 
     while (ready() == 0) {
-      if (_timeout && !((millis() - start) < _timeout)) {
-        _state = NB_ERROR;
+      if (_timeout && millis() - start >= _timeout) {
+        if (_state == GPRS_STATE_WAIT_CHECK_ATTACHED_RESPONSE) {
+          MODEM.setResponseDataStorage(NULL);
+        }
+        _state = GPRS_STATE_IDLE;
+        _status = NB_ERROR;
         break;
       }
       delay(500);
@@ -80,15 +111,15 @@ NB_NetworkStatus_t GPRS::detachGPRS(bool synchronous)
 
 int GPRS::ready()
 {
-  int ready = MODEM.ready();
+  const int modemResult = MODEM.ready();
 
-  if (ready == 0) {
+  if (modemResult == 0) {
     return 0;
   }
 
   MODEM.poll();
 
-  ready = 0;
+  int ready = 0;
 
   switch (_state) {
     case GPRS_STATE_IDLE:
@@ -104,9 +135,10 @@ int GPRS::ready()
     }
 
     case GPRS_STATE_WAIT_ATTACH_RESPONSE: {
-      if (ready > 1) {
+      if (modemResult > 1) {
         _state = GPRS_STATE_IDLE;
         _status = NB_ERROR;
+        ready = 2;
       } else {
         _state = GPRS_STATE_CHECK_ATTACHED;
         ready = 0;
@@ -123,11 +155,12 @@ int GPRS::ready()
     }
 
     case GPRS_STATE_WAIT_CHECK_ATTACHED_RESPONSE: {
-      if (ready > 1) {
+      if (modemResult > 1) {
         _state = GPRS_STATE_IDLE;
         _status = NB_ERROR;
+        ready = 2;
       } else {
-          if (_response.indexOf("1,1") >= 0) {
+        if (contextOneActive(_response.c_str())) {
           _state = GPRS_STATE_IDLE;
           _status = GPRS_READY;
           ready = 1;
@@ -147,9 +180,10 @@ int GPRS::ready()
     }
 
     case GPRS_STATE_WAIT_DEATTACH_RESPONSE: {
-      if (ready > 1) {
+      if (modemResult > 1) {
         _state = GPRS_STATE_IDLE;
         _status = NB_ERROR;
+        ready = 2;
       } else {
         _state = GPRS_STATE_IDLE;
         _status = IDLE;

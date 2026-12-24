@@ -1165,14 +1165,16 @@ Every cellular provider has an Access Point Name (APN) that serves as a bridge b
 
 ```
 gprs.attachGPRS()
-
+gprs.attachGPRS(synchronous)
 ```
 
 #### Parameters
-None
+- `synchronous` defaults to `true`. Pass `false` to start the operation and poll `gprs.ready()`.
 
 #### Returns
-ERROR, IDLE, CONNECTING, NB_READY, GPRS_READY, TRANSPARENT_CONNECTED
+A synchronous call returns `GPRS_READY` when context 1 is active, or `NB_ERROR` on modem error or expiry of a timeout configured with `gprs.setTimeout(milliseconds)`. The default timeout of zero waits indefinitely.
+
+An asynchronous call returns `CONNECTING`. Poll `gprs.ready()` until it returns 1 for success or a value greater than 1 for an error.
 
 #### Example
 
